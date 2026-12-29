@@ -176,6 +176,7 @@ pub async fn list_since(
     channel_id: Uuid,
     since: Option<DateTime<Utc>>,
     before: Option<DateTime<Utc>>,
+    before_id: Option<Uuid>,
     limit: i64,
 ) -> Result<Vec<Message>, sqlx::Error> {
     let rows = sqlx::query_as::<_, Row>(&format!(
@@ -183,19 +184,22 @@ pub async fn list_since(
          FROM message
          WHERE channel_id = ?
            AND (? IS NULL OR created_at >= ?)
-           AND (? IS NULL OR created_at < ?)
-         ORDER BY created_at ASC
-         LIMIT ?"
+           AND (? IS NULL OR created_at < ? OR (? IS NOT NULL AND created_at = ? AND id < ?))
+         ORDER BY created_at DESC, id DESC LIMIT ?"
     ))
     .bind(channel_id.to_string())
     .bind(since.map(|t| t.to_rfc3339()))
     .bind(since.map(|t| t.to_rfc3339()))
     .bind(before.map(|t| t.to_rfc3339()))
     .bind(before.map(|t| t.to_rfc3339()))
+    .bind(before_id.map(|id| id.to_string()))
+    .bind(before.map(|t| t.to_rfc3339()))
+    .bind(before_id.map(|id| id.to_string()))
     .bind(limit)
     .fetch_all(pool)
     .await?;
     let mut messages: Vec<Message> = rows.into_iter().map(map_row).collect::<Result<_, _>>()?;
+    messages.reverse();
     for message in &mut messages {
         enrich(pool, message).await?;
     }

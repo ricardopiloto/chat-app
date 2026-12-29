@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>PipeWire IPC audio harness</title>
+<body>
+<h1>PipeWire IPC audio harness</h1>
+<p>Play a known tone on the desktop, then press Start. Use headphones to avoid monitor feedback.</p>
+<button id="start">Start capture</button><button id="stop" disabled>Stop and save WAV</button>
+<label><input id="listen" type="checkbox"> Play locally (use headphones)</label>
+<pre id="status">Idle</pre>
+<audio id="playback" autoplay></audio>
+<script src="renderer.js"></script>
+</body></html>

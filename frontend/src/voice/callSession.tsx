@@ -17,6 +17,7 @@ import { backgroundBlob } from "./cameraBackgrounds";
 import { volumeForHandle, setVolumeForHandle, VOLUME_DEFAULT } from "./participantVolume";
 import { applyVolumeForIdentity as applyVolumeForIdentityInHost } from "./applyVolumeForIdentity";
 import { notify } from "../sound/effects";
+import { startLinuxScreenAudio } from "./linuxScreenAudio";
 
 export type CallStatus = "idle" | "connecting" | "live" | "reconnecting";
 export type JoinMode = "full" | "listen";
@@ -166,6 +167,7 @@ function createCall() {
   type BoostGraph = { context: AudioContext; source: MediaElementAudioSourceNode; gain: GainNode };
   const boostByTrack = new Map<string, BoostGraph>();
   let sharedAudioContext: AudioContext | null = null;
+  let stopNativeScreenAudio: (() => void) | null = null;
   const handlesByIdentity = new Map<string, string>();
 
   function resumeBoostAudio(): void {
@@ -318,6 +320,8 @@ function createCall() {
   }
 
   function teardown(): Promise<void> {
+    stopNativeScreenAudio?.();
+    stopNativeScreenAudio = null;
     window.clearInterval(heartbeat);
     heartbeat = 0;
     const closing = room;
@@ -455,17 +459,32 @@ function createCall() {
     });
   }
 
-  async function setScreen(on: boolean, audio = screenAudioPreference()): Promise<boolean> {
+  // Serialize every platform's screen toggles so a quick second click waits for the first picker/track change.
+  let screenQueue: Promise<unknown> = Promise.resolve();
+  function setScreen(on: boolean, audio = screenAudioPreference()): Promise<boolean> {
+    const run = screenQueue.then(() => setScreenOnce(on, audio), () => setScreenOnce(on, audio));
+    screenQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  async function setScreenOnce(on: boolean, audio: boolean): Promise<boolean> {
     if (!room || !canSpeak()) return false;
+    if (on && room.localParticipant.isScreenShareEnabled) return true;
+    stopNativeScreenAudio?.();
+    stopNativeScreenAudio = null;
+    const currentRoom = room;
     try {
       if (on) setScreenAudioPreference(audio);
-      await room.localParticipant.setScreenShareEnabled(on, on ? { audio } : undefined);
+      await currentRoom.localParticipant.setScreenShareEnabled(on, on ? { audio } : undefined);
+      if (on && audio && window.mesaPlatform === "linux" && currentRoom === room && currentRoom.localParticipant.isScreenShareEnabled) {
+        stopNativeScreenAudio = startLinuxScreenAudio(currentRoom, lk!.Track.Source.ScreenShareAudio, refresh);
+      }
     } catch {
       /* the person dismissed the picker: nothing to report */
     }
     refresh();
-    report({ screen_on: room.localParticipant.isScreenShareEnabled });
-    return room.localParticipant.isScreenShareEnabled;
+    report({ screen_on: currentRoom.localParticipant.isScreenShareEnabled });
+    return currentRoom.localParticipant.isScreenShareEnabled;
   }
 
   function setBlur(level: BlurLevel): Promise<void> {
@@ -866,7 +885,11 @@ function createCall() {
     next.on(E.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
       if (!alive()) return;
       // The browser's own "stop sharing" button ends the screen track without going through us.
-      if (pub.source === kit.Track.Source.ScreenShare) report({ screen_on: false });
+      if (pub.source === kit.Track.Source.ScreenShare) {
+        stopNativeScreenAudio?.();
+        stopNativeScreenAudio = null;
+        report({ screen_on: false });
+      }
       refresh();
     });
     next.on(E.ActiveSpeakersChanged, (list: LkParticipant[]) => alive() && setSpeaking(new Set(list.map((p) => p.identity))));
@@ -911,6 +934,8 @@ function createCall() {
     const allowed = fresh.my_permission === "speak" && lastRequest?.mode !== "listen";
     setCanSpeak(allowed);
     if (!allowed && room) {
+      stopNativeScreenAudio?.();
+      stopNativeScreenAudio = null;
       const local = room.localParticipant;
       await Promise.allSettled([
         local.setMicrophoneEnabled(false),

@@ -1,3 +1,5 @@
 public/audio/
 electron/dist/
 release/
+native/linux-screen-audio/target/
+native/linux-screen-audio/*.node

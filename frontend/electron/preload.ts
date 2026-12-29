@@ -42,7 +42,30 @@ export interface UpdateState {
 contextBridge.exposeInMainWorld("__MESA_NATIVE__", true);
 contextBridge.exposeInMainWorld("mesaPlatform", process.platform);
 
+let screenAudioPort: MessagePort | null = null;
+let screenAudioFrame: ((frame: { sequence: number; rate: number; channels: number; buffer: ArrayBuffer }) => void) | null = null;
+let screenAudioError: ((message: string) => void) | null = null;
+ipcRenderer.on("mesa:screen-audio-port", (event) => {
+  screenAudioPort?.close();
+  screenAudioPort = event.ports[0];
+  screenAudioPort.onmessage = ({ data }) => screenAudioFrame?.(data);
+  screenAudioPort.start();
+});
+ipcRenderer.on("mesa:screen-audio-error", (_event, message: string) => screenAudioError?.(message));
+
 contextBridge.exposeInMainWorld("mesaNative", {
+  startScreenAudio: (onFrame: typeof screenAudioFrame, onError: typeof screenAudioError): void => {
+    screenAudioFrame = onFrame;
+    screenAudioError = onError;
+    ipcRenderer.postMessage("mesa:screen-audio-control", "start");
+  },
+  stopScreenAudio: (): void => {
+    ipcRenderer.postMessage("mesa:screen-audio-control", "stop");
+    screenAudioPort?.close();
+    screenAudioPort = null;
+    screenAudioFrame = null;
+    screenAudioError = null;
+  },
   loadInstance: (): Promise<InstanceState> => ipcRenderer.invoke("mesa:load-instance"),
   saveInstanceUrl: (url: string): Promise<void> => ipcRenderer.invoke("mesa:save-instance-url", url),
   saveSessionToken: (token: string): Promise<void> => ipcRenderer.invoke("mesa:save-session-token", token),

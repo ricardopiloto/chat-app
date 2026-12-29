@@ -28,6 +28,8 @@ interface CallPopoutOwnerState {
 }
 
 interface MesaNativeBridge {
+  startScreenAudio(onFrame: (frame: { sequence: number; rate: number; channels: number; buffer: ArrayBuffer }) => void, onError: (message: string) => void): void;
+  stopScreenAudio(): void;
   loadInstance(): Promise<{ baseUrl: string | null; sessionToken: string | null }>;
   saveInstanceUrl(url: string): Promise<void>;
   saveSessionToken(token: string): Promise<void>;

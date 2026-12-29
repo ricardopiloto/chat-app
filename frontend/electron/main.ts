@@ -1,8 +1,9 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, session, shell, Tray } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, MessageChannelMain, nativeImage, net, Notification, protocol, session, shell, Tray, webContents } from "electron";
 import { access, appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { accessSync, constants, createWriteStream, existsSync } from "node:fs";
 import { dirname, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
@@ -582,6 +583,57 @@ function installScreenShare(): void {
       () => undefined,
     );
   });
+  if (process.platform === "linux") installLinuxScreenAudioIpc();
+}
+
+type NativeCapture = { stop(): void };
+const screenAudioPermissions = new Set<number>();
+const screenAudioSessions = new Map<number, { capture: NativeCapture; port: Electron.MessagePortMain }>();
+
+function stopLinuxScreenAudio(senderId: number): void {
+  const session = screenAudioSessions.get(senderId);
+  screenAudioSessions.delete(senderId);
+  if (!session) return;
+  try { session.capture.stop(); } catch (error) { console.warn("screen audio stop failed", error); }
+  session.port.close();
+}
+
+function installLinuxScreenAudioIpc(): void {
+  ipcMain.on("mesa:screen-audio-control", (event, command: unknown) => {
+    const sender = event.sender;
+    if (command === "stop") {
+      stopLinuxScreenAudio(sender.id);
+      screenAudioPermissions.delete(sender.id);
+      return;
+    }
+    if (command !== "start" || !screenAudioPermissions.delete(sender.id)) return;
+    stopLinuxScreenAudio(sender.id);
+    const { port1, port2 } = new MessageChannelMain();
+    try {
+      // Load only when an authorized Linux share requests audio. A missing binary or
+      // PipeWire session must never affect the display stream.
+      const require = createRequire(import.meta.url);
+      const addonPath = join(dirname(fileURLToPath(import.meta.url)), "../../native/linux-screen-audio/linux-screen-audio.linux-x64-gnu.node");
+      const addon = require(addonPath) as { startCapture(callback: (pcm: Buffer, rate: number, channels: number) => void): NativeCapture };
+      let sequence = 0;
+      const capture = addon.startCapture((pcm, rate, channels) => {
+        if (screenAudioSessions.get(sender.id)?.port !== port1 || !Buffer.isBuffer(pcm)) return;
+        const bytes = new Uint8Array(pcm.length);
+        bytes.set(pcm);
+        // Electron types this transfer list as ports only, though the IPC payload is an ArrayBuffer.
+        // @ts-expect-error Transfer this buffer rather than cloning every PCM frame.
+        port1.postMessage({ sequence: sequence++, rate, channels, buffer: bytes.buffer }, [bytes.buffer]);
+      });
+      screenAudioSessions.set(sender.id, { capture, port: port1 });
+      port1.start();
+      sender.postMessage("mesa:screen-audio-port", null, [port2]);
+      sender.once("destroyed", () => stopLinuxScreenAudio(sender.id));
+    } catch (error) {
+      port1.close();
+      port2.close();
+      if (!sender.isDestroyed()) sender.send("mesa:screen-audio-error", String(error));
+    }
+  });
 }
 
 async function fulfillScreenShare(
@@ -609,6 +661,14 @@ async function fulfillScreenShare(
   if (!chosen) {
     callback({});
     return;
+  }
+  if (process.platform === "linux" && request.frame) {
+    const senderId = webContents.fromFrame(request.frame)?.id;
+    if (senderId !== undefined) {
+      stopLinuxScreenAudio(senderId);
+      if (request.audioRequested) screenAudioPermissions.add(senderId);
+      else screenAudioPermissions.delete(senderId);
+    }
   }
   callback({
     video: { id: chosen.id, name: chosen.name },

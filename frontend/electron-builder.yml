@@ -13,10 +13,13 @@ files:
   - dist/**/*
   - electron/dist/**/*
   - electron/icons/**/*
+  - native/linux-screen-audio/*.node
   - package.json
 # Tray/Notification load icons via createFromPath; unpack so Linux AppImage can read them outside asar.
 asarUnpack:
   - electron/icons/**/*
+  # Native addons must be unpacked from asar so require() can load them at runtime.
+  - native/linux-screen-audio/*.node
 publish:
   - provider: github
     owner: ricardopiloto

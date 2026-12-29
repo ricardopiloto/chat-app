@@ -12,6 +12,10 @@ The Linux install script uses `~/.local/bin/parley-chat-app.AppImage`, with no v
 
 [`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) packages the Electron shell with `electron-builder`. It does not run on every push. Official releases no longer publish `.deb`, `.rpm`, or Windows MSI; migrate those installs to AppImage or NSIS for self-update.
 
+## Linux screen-share audio
+
+Building the Linux AppImage requires a Rust toolchain and PipeWire development headers (`pipewire-devel` on Fedora, `libpipewire-0.3-dev` on Ubuntu) to compile the native addon. At runtime, a host without a usable PipeWire session falls back silently to video-only screen sharing.
+
 ## Bump the version
 
 The product version appears in three manifests. All three must match; `frontend/package.json` is the source of truth.
