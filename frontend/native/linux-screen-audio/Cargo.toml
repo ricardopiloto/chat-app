@@ -1,0 +1,16 @@
+[package]
+name = "linux-screen-audio"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "3.16.2", default-features = false, features = ["napi8"] }
+napi-derive = "3.7.1"
+pipewire = "=0.10.1"
+
+[build-dependencies]
+napi-build = "2.6.0"

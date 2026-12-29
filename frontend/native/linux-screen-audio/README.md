@@ -1,0 +1,9 @@
+# Linux screen audio native addon
+
+Build with Rust/Cargo, `@napi-rs/cli` (from `frontend/`), and the PipeWire development package (`pipewire-devel` on Fedora). From `frontend/`, run `CARGO_NET_OFFLINE=true npm --prefix native/linux-screen-audio run build`. The binary is `native/linux-screen-audio/linux-screen-audio.linux-x64-gnu.node`; it and Cargo's `target/` are ignored build artifacts.
+
+`startCapture(callback)` starts a PipeWire Capture stream with `STREAM_CAPTURE_SINK=true`. PipeWire's session manager selects the default audio sink's monitor. The addon enumerates `Audio/Sink` nodes before connecting and rejects capture when none exists. The callback receives three positional arguments `(pcm, sampleRate, channels)`, where `pcm` is interleaved, little-endian 32-bit float audio in a Node Buffer. napi-rs requires `FnArgs` to expand the Rust tuple into three JavaScript arguments; passing the tuple directly sends one JavaScript array instead. The negotiated rate and channel count accompany every buffer. `capture.stop()` disconnects the stream and joins its worker thread; it is safe to call repeatedly.
+
+`startCapture` throws a normal JS error with a `PipeWire capture unavailable:` message for setup failure. Callers should catch this and continue without audio. The binary dynamically links `libpipewire-0.3.so.0`, so a host missing that library fails at `require()` time; callers must catch the load failure too. The module does not open a PipeWire connection on load. No IPC or renderer bridge is implemented here.
+
+From `frontend/`, verify inside Electron with `ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron native/linux-screen-audio/verify/capture.cjs`. The script catches load and capture errors, captures for three seconds, then runs nine more start/stop cycles while logging frame totals, file descriptors, and RSS.

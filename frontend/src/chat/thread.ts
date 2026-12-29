@@ -171,7 +171,7 @@ export function createThread(options: {
     setLoadingOlder(true);
     const channelId = options.channelId();
     try {
-      const page = await messagesApi.list(channelId, oldest.createdAt);
+      const page = await messagesApi.list(channelId, oldest.createdAt, oldest.id);
       if (channelId !== options.channelId()) return false;
       publish(mergeMessages(untrack(list), await decryptAll(page)));
       setHasOlder(page.length >= PAGE_SIZE);

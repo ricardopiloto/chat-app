@@ -21,6 +21,7 @@ use uuid::Uuid;
 #[derive(Debug, Deserialize)]
 pub struct MessageQuery {
     pub before: Option<DateTime<Utc>>,
+    pub before_id: Option<Uuid>,
 }
 
 const MAX_MENTIONS_PER_MESSAGE: usize = 20;
@@ -88,7 +89,7 @@ pub async fn list_messages(
     let (_, membership) = membership_for_channel(&state.pool, account.id, channel_id).await?;
     let since = history_visible_since(&state.pool, &membership).await?;
     Ok(Json(
-        db::message::list_since(&state.pool, channel_id, since, query.before, 200).await?,
+        db::message::list_since(&state.pool, channel_id, since, query.before, query.before_id, 200).await?,
     ))
 }
 

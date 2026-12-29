@@ -97,7 +97,7 @@ Erros estáveis do fluxo: `registration_closed` (403), `terms_required`, `email_
 
 | Método | Caminho | Pedido | Resposta | Notas |
 |--------|---------|--------|----------|-------|
-| `GET` | `/api/channels/{id}/messages?before=` | — | `Message[]` | Página mais recente primeiro. `before` pagina para trás. Só `content_ciphertext` |
+| `GET` | `/api/channels/{id}/messages?before=&before_id=` | — | `Message[]` | Página mais recente primeiro. `before` pagina para trás; `before_id` é opcional e, junto com `before`, garante paginação para trás sem lacunas em canais de qualquer tamanho. Só `content_ciphertext` |
 | `POST` | `/api/channels/{id}/messages` | `PostMessageBody` `{ content_ciphertext, attachment_ids?, mentioned_account_ids?, reply_to_message_id?, mention_everyone? }` | `Message` (201) | Cria notificações de menção e de resposta. Emite `message.new` |
 | `DELETE` | `/api/channels/{id}/messages/{mid}` | — | sem corpo | Por permissão. Emite `message.deleted` |
 | `POST` | `/api/channels/{id}/attachments` | bytes cifrados + `X-Mesa-Media-Type` | `Attachment` (201) | O backend guarda bytes opacos |

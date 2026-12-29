@@ -38,6 +38,17 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Install PipeWire development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpipewire-0.3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Linux screen-share audio addon
+        working-directory: frontend
+        run: npm --prefix native/linux-screen-audio run build
+
       - name: Build the app and the Electron main process
         working-directory: frontend
         run: |

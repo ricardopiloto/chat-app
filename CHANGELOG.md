@@ -9,6 +9,17 @@ Product versions align with `frontend/package.json` and `backend/Cargo.toml` unl
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-29
+
+### Added
+
+- Linux screen sharing can capture system audio through a native PipeWire addon and publish it alongside the selected screen or window video; when the addon or PipeWire session is unavailable, sharing continues with video only (`add-linux-screen-share-native-audio-capture`).
+
+### Fixed
+
+- Channel message history now opens on the newest 200 messages, and backward pagination with `before` and `before_id` no longer skips messages that share a timestamp (`fix-message-pagination-newest-page`).
+- Backward channel message pagination with `before` and `before_id` now remains gap-free for channels of any size, including when more than 200 messages lie between pages (`fix-message-pagination-scroll-back-skip`).
+
 ## [1.15.3] - 2026-11-20
 
 ### Fixed

@@ -78,7 +78,7 @@ async fn reaction_migration_and_database_operations() {
         .unwrap();
     assert_eq!(message.reactions.len(), 1);
     assert_eq!(message.reactions[0].count, 1);
-    let listed = db::message::list_since(&app.pool, channel_id, None, None, 200)
+    let listed = db::message::list_since(&app.pool, channel_id, None, None, None, 200)
         .await
         .unwrap();
     assert_eq!(listed[0].reactions[0].emoji_code, "fire");

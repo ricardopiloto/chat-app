@@ -1,0 +1,20 @@
+// Same 32-bit float WAV encoding used by the IPC harness.
+export function encodeWav(audio) {
+  const channels = Math.min(audio.numberOfChannels, 2);
+  const samples = audio.length;
+  const buffer = new ArrayBuffer(44 + samples * channels * 4);
+  const view = new DataView(buffer);
+  const tag = (offset, value) => { for (let i = 0; i < 4; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+  tag(0, 'RIFF'); view.setUint32(4, buffer.byteLength - 8, true); tag(8, 'WAVE');
+  tag(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 3, true);
+  view.setUint16(22, channels, true); view.setUint32(24, audio.sampleRate, true);
+  view.setUint32(28, audio.sampleRate * channels * 4, true);
+  view.setUint16(32, channels * 4, true); view.setUint16(34, 32, true);
+  tag(36, 'data'); view.setUint32(40, samples * channels * 4, true);
+  const data = Array.from({ length: channels }, (_, c) => audio.getChannelData(c));
+  let offset = 44;
+  for (let i = 0; i < samples; i++) for (let c = 0; c < channels; c++) {
+    view.setFloat32(offset, data[c][i], true); offset += 4;
+  }
+  return buffer;
+}
