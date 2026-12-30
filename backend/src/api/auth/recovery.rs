@@ -48,6 +48,7 @@ pub(crate) struct CredentialWrite {
     pub vault: Vec<u8>,
     /// When set, the account receives this public key and the identity-replacement consequences.
     pub new_pubkey: Option<Vec<u8>>,
+    pub revoke_recovery: bool,
     pub sessions: SessionPolicy,
     /// When set, the operator code is checked and consumed in this same transaction.
     pub operator_code_hash: Option<String>,
@@ -212,12 +213,21 @@ pub(crate) async fn finish_credential_change(
             token,
         });
     }
-    sqlx::query("UPDATE account SET password_hash = ?, identity_vault = ? WHERE id = ?")
-        .bind(&write.password_hash)
-        .bind(&write.vault)
-        .bind(&account_id)
-        .execute(&mut *tx)
-        .await?;
+    if write.revoke_recovery {
+        sqlx::query("UPDATE account SET password_hash = ?, identity_vault = ?, recovery_vault = NULL, recovery_verifier_pubkey = NULL, recovery_generation = recovery_generation + 1 WHERE id = ?")
+            .bind(&write.password_hash)
+            .bind(&write.vault)
+            .bind(&account_id)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query("UPDATE account SET password_hash = ?, identity_vault = ? WHERE id = ?")
+            .bind(&write.password_hash)
+            .bind(&write.vault)
+            .bind(&account_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     let (revoked, token) = apply_sessions(&mut tx, write.account_id, &write.sessions).await?;
     tx.commit().await?;
     Ok(CredentialDone {
@@ -397,6 +407,7 @@ async fn redeem_authorized(
             password_hash: register::hash_password(&body.password)?,
             vault: vault.to_vec(),
             new_pubkey: Some(pubkey.to_vec()),
+            revoke_recovery: false,
             sessions: SessionPolicy::ReplaceAll {
                 ttl_secs: state.config.session_ttl_secs,
             },
@@ -444,6 +455,7 @@ pub async fn change_password(
             password_hash: register::hash_password(&body.new_password)?,
             vault,
             new_pubkey: None,
+            revoke_recovery: false,
             sessions: SessionPolicy::Keep(current),
             operator_code_hash: None,
             expected_password_hash: Some(account.password_hash),

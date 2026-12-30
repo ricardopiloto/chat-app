@@ -49,11 +49,15 @@ O sistema SHALL oferecer `POST /api/auth/recovery/code/redeem` (sem sessão) que
 - **THEN** o pedido é recusado com 400, o código não é consumido e a conta não muda
 
 ### Requirement: Recuperação com chave de recuperação preserva a identidade
-O sistema SHALL permitir guardar por conta um segredo de recuperação opcional, composto por um `recovery_vault` (a chave secreta de identidade embrulhada com uma chave derivada do código de recuperação) e pelo verificador público de uma chave de assinatura derivada separadamente do mesmo código. O código SHALL ter pelo menos 128 bits de entropia, ser gerado no cliente e SHALL NOT ser enviado ao servidor. `POST /api/auth/recovery/key/challenge` SHALL devolver um desafio aleatório, curto e de uso único, sem revelar se o handle existe. `POST /api/auth/recovery/key/start` SHALL verificar uma assinatura do desafio vinculada a handle e operação, consumir o desafio e só então devolver o `recovery_vault` e um ticket de conclusão curto e de uso único. `POST /api/auth/recovery/key/redeem` SHALL exigir assinatura do ticket vinculada ao hash canónico da nova password e do novo cofre; SHALL consumir o ticket atomicamente com a troca de `password_hash` e cofre da **mesma** identidade, manter `identity_pubkey` e envelopes inalterados, revogar sessões e abrir sessão nova. Nenhuma prova reutilizável ou chave de assinatura privada SHALL atravessar a rede; desafio, ticket e assinaturas SHALL NOT constar de logs. O servidor SHALL recusar cofre com chave pública diferente da conta.
+O sistema SHALL permitir guardar por conta um segredo de recuperação opcional, composto por um `recovery_vault` (a chave secreta de identidade embrulhada com uma chave derivada do código de recuperação) e pelo verificador público de uma chave de assinatura derivada separadamente do mesmo código. O código SHALL ter pelo menos 128 bits de entropia, ser gerado no cliente e SHALL NOT ser enviado ao servidor. `POST /api/auth/recovery/key/challenge` SHALL devolver um desafio aleatório, curto e de uso único, sem revelar se o handle existe. `POST /api/auth/recovery/key/start` SHALL verificar uma assinatura do desafio vinculada a handle e operação, consumir o desafio e só então devolver o `recovery_vault` e um ticket de conclusão curto e de uso único. `POST /api/auth/recovery/key/redeem` SHALL exigir assinatura do ticket vinculada ao hash canónico da nova password e do novo cofre; SHALL consumir o ticket atomicamente com a troca de `password_hash` e cofre da **mesma** identidade, manter `identity_pubkey` e envelopes inalterados, revogar sessões e abrir sessão nova. Na mesma transacção, um resgate bem-sucedido SHALL invalidar a chave de recuperação usada: `recovery_vault` e `recovery_verifier_pubkey` SHALL ser removidos e `recovery_generation` SHALL ser incrementado, de modo que `has_recovery_key` passe a `false` e a mesma chave não autentique um novo `challenge`/`start`/`redeem`. Nenhuma prova reutilizável ou chave de assinatura privada SHALL atravessar a rede; desafio, ticket e assinaturas SHALL NOT constar de logs. O servidor SHALL recusar cofre com chave pública diferente da conta.
 
 #### Scenario: Recuperação sem perda
 - **WHEN** um utilizador com chave de recuperação a usa para repor a senha
 - **THEN** o login com a nova password funciona, `identity_pubkey` e os envelopes de chave não mudam, e nenhuma participação passa a pendente
+
+#### Scenario: Resgate bem-sucedido invalida a própria chave
+- **WHEN** um resgate por chave de recuperação é concluído com sucesso
+- **THEN** `GET /api/auth/me` passa a devolver `has_recovery_key: false` e uma nova chamada a `key/challenge` seguida de `key/start` para a mesma conta é recusada com 401, mesmo sem nenhuma troca de identidade entretanto
 
 #### Scenario: Prova inválida não revela o cofre de recuperação
 - **WHEN** `key/start` é chamado com uma assinatura inválida, ou para um handle sem chave de recuperação
@@ -74,6 +78,10 @@ O sistema SHALL permitir guardar por conta um segredo de recuperação opcional,
 #### Scenario: Assinatura vinculada ao pedido
 - **WHEN** um ticket ou assinatura obtido para outra operação, handle, password ou cofre é reutilizado
 - **THEN** o resgate é recusado sem modificar a conta
+
+#### Scenario: Alterar a senha pela rota normal não invalida a chave de recuperação
+- **WHEN** um utilizador autenticado altera a senha por `PUT /api/auth/password` (sem passar pelo resgate por chave de recuperação)
+- **THEN** `has_recovery_key` e o `recovery_vault`/`recovery_verifier_pubkey` existentes mantêm-se inalterados
 
 ### Requirement: Criar ou rodar a chave de recuperação é opcional e exige a senha actual
 O sistema SHALL oferecer `PUT /api/auth/recovery-key` (autenticada) que guarda atomicamente um novo par `recovery_vault`/verificador público, substituindo qualquer anterior e invalidando desafios e tickets antigos, e SHALL exigir a password actual no mesmo pedido. Contas sem chave SHALL continuar a funcionar normalmente. O sistema SHALL expor em `GET /api/auth/me` apenas `has_recovery_key` (booleano) e SHALL NOT incluir o `recovery_vault` nessa resposta.

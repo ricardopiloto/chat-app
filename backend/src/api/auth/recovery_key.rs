@@ -328,6 +328,7 @@ async fn redeem_authorized(
             password_hash: register::hash_password(&body.password)?,
             vault,
             new_pubkey: None,
+            revoke_recovery: true,
             sessions: SessionPolicy::ReplaceAll {
                 ttl_secs: state.config.session_ttl_secs,
             },

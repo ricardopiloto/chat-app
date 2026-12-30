@@ -9,6 +9,10 @@ Product versions align with `frontend/package.json` and `backend/Cargo.toml` unl
 
 ## [Unreleased]
 
+### Fixed
+
+- Redeeming a recovery key now invalidates the key used, preventing indefinite reuse of the same key (`fix-recovery-key-reuse-after-redeem`).
+
 ## [1.16.0] - 2026-12-29
 
 ### Added

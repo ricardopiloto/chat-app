@@ -105,6 +105,104 @@ fn redeem_body(
 }
 
 #[tokio::test]
+async fn redeemed_recovery_key_cannot_start_a_new_recovery() {
+    let app = TestApp::new().await;
+    let (_, _, cookie) = app.register("alice", "password1", None).await;
+    let signing = key();
+    install(&app, &must_cookie(cookie), &signing).await;
+
+    let (_, ticket) = open_ticket(&app, "alice", &signing).await;
+    let (status, body, _) = app
+        .request(
+            "POST",
+            "/api/auth/recovery/key/redeem",
+            Some(redeem_body(
+                "alice",
+                &ticket,
+                &signing,
+                "newpassword1",
+                &identity_vault(),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, challenge, _) = app
+        .request(
+            "POST",
+            "/api/auth/recovery/key/challenge",
+            Some(json!({"handle": "alice"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    let challenge_id = Uuid::parse_str(challenge["challenge_id"].as_str().unwrap()).unwrap();
+    let nonce = base64::engine::general_purpose::STANDARD
+        .decode(challenge["nonce"].as_str().unwrap())
+        .unwrap();
+    let (status, started, _) = app
+        .request(
+            "POST",
+            "/api/auth/recovery/key/start",
+            Some(json!({
+                "handle": "alice",
+                "challenge_id": challenge_id,
+                "nonce": challenge["nonce"],
+                "signature": sign(&signing, "start", "alice", challenge_id.as_bytes(), &nonce),
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{started}");
+}
+
+#[tokio::test]
+async fn ordinary_password_change_preserves_recovery_key() {
+    let app = TestApp::new().await;
+    let (_, _, cookie) = app.register("alice", "password1", None).await;
+    let cookie = must_cookie(cookie);
+    let signing = key();
+    install(&app, &cookie, &signing).await;
+
+    let (status, body, _) = app
+        .request(
+            "PUT",
+            "/api/auth/password",
+            Some(json!({
+                "current_password": "password1",
+                "new_password": "password2",
+                "identity_vault": identity_vault(),
+            })),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, me, _) = app
+        .request("GET", "/api/auth/me", None, Some(&cookie))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["has_recovery_key"], true);
+
+    let (_, ticket) = open_ticket(&app, "alice", &signing).await;
+    let (status, redeemed, _) = app
+        .request(
+            "POST",
+            "/api/auth/recovery/key/redeem",
+            Some(redeem_body(
+                "alice",
+                &ticket,
+                &signing,
+                "newpassword1",
+                &identity_vault(),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{redeemed}");
+}
+
+#[tokio::test]
 async fn recovery_key_keeps_identity_and_envelopes() {
     let app = TestApp::new().await;
     let (_, alice, cookie) = app.register("alice", "password1", None).await;
@@ -158,7 +256,7 @@ async fn recovery_key_keeps_identity_and_envelopes() {
         .unwrap();
     assert_eq!(pubkey, vec![0u8; 32]);
     assert_eq!(updated["identity_vault"]["publicKey"], json!(vec![0u8; 32]));
-    assert_eq!(updated["has_recovery_key"], true);
+    assert_eq!(updated["has_recovery_key"], false);
     let token = updated["session_token"].as_str().expect("session_token");
     let fresh = must_cookie(fresh);
     assert_eq!(fresh, format!("Session={token}"));
@@ -171,8 +269,9 @@ async fn recovery_key_keeps_identity_and_envelopes() {
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _, _) = app.request("GET", "/api/auth/me", None, Some(&fresh)).await;
+    let (status, me, _) = app.request("GET", "/api/auth/me", None, Some(&fresh)).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["has_recovery_key"], false);
     let (synced,): (String,) = sqlx::query_as(
         "SELECT key_handoff_status FROM membership WHERE account_id = ? AND server_id = ?",
     )
